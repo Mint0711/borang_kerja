@@ -127,27 +127,6 @@
                     Hantar
                 </button>
  
-                <hr>
- 
-                <div class="small text-muted">
- 
-                    <div>
-                        <b>Session:</b>
-                        data sesi biasanya tamat selepas browser ditutup
-                    </div>
- 
-                    <div>
-                        <b>Cookies:</b>
-                        data hilang selepas tamat tempoh
-                    </div>
- 
-                    <div>
-                        <b>MySQL:</b>
-                        data kekal
-                    </div>
- 
-                </div>
- 
             </div>
         </div>
  
