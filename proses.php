@@ -1,71 +1,149 @@
 <?php
-session_set_cookie_params(0);   // Session: hilang selepas tutup browser
+session_set_cookie_params([
+    'lifetime' => 0,
+    'path' => '/'
+]);
+
 session_start();
 
-define('TEMPOH_COOKIES', 30);   // Cookies: tamat selepas 30 saat (tukar nilai ini jika perlu)
-
-// Dipanggil oleh index.php bila tab baru dibuka: buang data Session
-if (isset($_GET['clear']) && $_GET['clear'] === 'session') {
-    unset($_SESSION['data']);
-    exit;
+// Sambungan MySQL
+function sambungMysql() {
+    return new PDO(
+        "mysql:host=localhost;dbname=permohonan_db;charset=utf8mb4",
+        "root",
+        "",
+        [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
+        ]
+    );
 }
 
+// Terima POST sahaja
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header("Location: index.php");
     exit;
 }
 
+// Ambil data borang
+$nama = trim($_POST['nama'] ?? '');
+$telefon = trim($_POST['telefon'] ?? '');
+$emel = trim($_POST['emel'] ?? '');
+
 $data = [
-    'nama'    => trim($_POST['nama'] ?? ''),
-    'telefon' => trim($_POST['telefon'] ?? ''),
-    'emel'    => trim($_POST['emel'] ?? ''),
+    'nama' => $nama,
+    'telefon' => $telefon,
+    'emel' => $emel
 ];
 
-// ---------- Validasi ----------
+// Validation
 $errors = [];
-if ($data['nama'] === '') $errors['nama'] = 'Nama wajib diisi';
 
-if ($data['telefon'] === '') $errors['telefon'] = 'No. telefon wajib diisi';
-elseif (!preg_match('/^01\d-?\d{7,8}$/', $data['telefon'])) $errors['telefon'] = 'No. telefon tidak sah (cth: 012-3456789)';
+if ($nama === '') {
+    $errors['nama'] = 'Sila masukkan nama.';
+}
 
-if ($data['emel'] === '') $errors['emel'] = 'Emel wajib diisi';
-elseif (!filter_var($data['emel'], FILTER_VALIDATE_EMAIL)) $errors['emel'] = 'Format emel tidak sah';
+if ($telefon === '') {
+    $errors['telefon'] = 'Sila masukkan nombor telefon.';
+}
 
-if ($errors) {
+if ($emel === '') {
+    $errors['emel'] = 'Sila masukkan emel.';
+} elseif (!filter_var($emel, FILTER_VALIDATE_EMAIL)) {
+    $errors['emel'] = 'Format emel tidak sah.';
+}
+
+if (!empty($errors)) {
     $_SESSION['errors'] = $errors;
-    $_SESSION['old']    = $data;
+    $_SESSION['old'] = $data;
+
     header("Location: index.php");
     exit;
 }
 
-// ---------- 1. Session: hilang selepas tutup browser ----------
-$_SESSION['data'] = $data;
-
-// ---------- 2. Cookies: hilang selepas tamat tempoh ----------
-setcookie('data', json_encode($data), time() + TEMPOH_COOKIES, '/');
-
-// ---------- 3. MySQL: data kekal ----------
 try {
-    $pdo = new PDO("mysql:host=localhost;charset=utf8mb4", "root", "");
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->exec("CREATE DATABASE IF NOT EXISTS permohonan_db");
-    $pdo->exec("USE permohonan_db");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS permohonan (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        nama VARCHAR(100) NOT NULL,
-        telefon VARCHAR(20) NOT NULL,
-        emel VARCHAR(100) NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )");
-    $stmt = $pdo->prepare("INSERT INTO permohonan (nama, telefon, emel) VALUES (:nama, :telefon, :emel)");
-    $stmt->execute($data);
+
+    $pdo = sambungMysql();
+
+    // Ambil ID daripada Session jika ada
+    $id = $_SESSION['permohonan_id'] ?? null;
+
+    // Jika tiada ID, ambil rekod terakhir MySQL
+    if (!$id) {
+
+        $stmt = $pdo->query(
+            "SELECT id
+             FROM permohonan
+             ORDER BY id DESC
+             LIMIT 1"
+        );
+
+        $id = $stmt->fetchColumn();
+    }
+
+    if ($id) {
+
+        // UPDATE rekod sedia ada
+        $stmt = $pdo->prepare(
+            "UPDATE permohonan
+             SET nama = :nama,
+                 telefon = :telefon,
+                 emel = :emel
+             WHERE id = :id"
+        );
+
+        $stmt->execute([
+            ':nama' => $nama,
+            ':telefon' => $telefon,
+            ':emel' => $emel,
+            ':id' => $id
+        ]);
+
+        $_SESSION['permohonan_id'] = $id;
+
+        $mesej = 'Data berjaya dikemas kini dalam MySQL.';
+
+    } else {
+
+        // INSERT hanya jika jadual masih kosong
+        $stmt = $pdo->prepare(
+            "INSERT INTO permohonan
+             (nama, telefon, emel)
+             VALUES (:nama, :telefon, :emel)"
+        );
+
+        $stmt->execute([
+            ':nama' => $nama,
+            ':telefon' => $telefon,
+            ':emel' => $emel
+        ]);
+
+        $_SESSION['permohonan_id'] = $pdo->lastInsertId();
+
+        $mesej = 'Rekod pertama berjaya disimpan.';
+    }
+
+    // Simpan Session
+    $_SESSION['data'] = $data;
+
+    // Simpan Cookies selama 1 jam
+    setcookie(
+        'data',
+        json_encode($data),
+        [
+            'expires' => time() + 3600,
+            'path' => '/',
+            'httponly' => true,
+            'samesite' => 'Lax'
+        ]
+    );
+
+    $_SESSION['flash'] = $mesej;
+
 } catch (PDOException $e) {
-    $_SESSION['errors'] = ['nama' => 'Ralat MySQL: ' . $e->getMessage()];
-    $_SESSION['old']    = $data;
-    header("Location: index.php");
-    exit;
+
+    $_SESSION['old'] = $data;
+    $_SESSION['flash'] = 'Gagal menyimpan data ke MySQL.';
 }
 
-$_SESSION['flash'] = 'Data berjaya dihantar';
 header("Location: index.php");
 exit;
