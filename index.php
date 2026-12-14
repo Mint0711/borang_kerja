@@ -113,5 +113,3 @@ function cls($errors, $k) {
  
 // Paparkan borang
 require 'borang.view.php';
-
-
