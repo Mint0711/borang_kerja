@@ -125,12 +125,12 @@ try {
     // Simpan Session
     $_SESSION['data'] = $data;
 
-    // Simpan Cookies selama 1 jam
+    // Simpan Cookies selama 3 
     setcookie(
         'data',
         json_encode($data),
         [
-            'expires' => time() + 3600,
+            'expires' => time() + 180,
             'path' => '/',
             'httponly' => true,
             'samesite' => 'Lax'
